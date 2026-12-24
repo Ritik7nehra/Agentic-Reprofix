@@ -10,7 +10,7 @@ Powered by **NVIDIA Nemotron 3 (Nano / Super / Ultra)** hosted on **Nebius Token
 
 [![Live Demo](https://img.shields.io/badge/Live_Demo-agentic--reprofix.onrender.com-46E3B7?style=flat-square&logo=render)](https://agentic-reprofix.onrender.com)
 [![Nebius Token Factory](https://img.shields.io/badge/Nebius_Token_Factory-NVIDIA_Nemotron_3-76B900?style=flat-square&logo=nvidia)](https://tokenfactory.nebius.com)
-[![ReproBench](https://img.shields.io/badge/ReproBench-30%2F30_Verified_(100%25)-0ea5e9?style=flat-square)](docs/benchmark.md)
+[![ReproBench](https://img.shields.io/badge/ReproBench-30_tasks_(oracle_validated)-0ea5e9?style=flat-square)](docs/benchmark.md)
 [![Verification](https://img.shields.io/badge/Verification-7--Point_Deterministic_Proof-10b981?style=flat-square)](#how-verification-works)
 [![Real Run Tested](https://img.shields.io/badge/Real_Runs-Validated_on_Nebius-8b5cf6?style=flat-square)](#real-run-results--production-outputs)
 [![Tests](https://img.shields.io/badge/Test_Suite-797+_Passed_·_0_Failed-10b981?style=flat-square)](#tests)
@@ -44,7 +44,7 @@ No language model ever judges its own success, and no model-stated confidence sc
   - [3. Live Model Usage, Token Accounting & Cost Breakdown](#3-live-model-usage-token-accounting--cost-breakdown)
 - [How Verification Works: 7-Point Deterministic Proof](#how-verification-works-7-point-deterministic-proof)
 - [Developer-Tool Web UI & Interactive Experience](#developer-tool-web-ui--interactive-experience)
-- [ReproBench: 30/30 Benchmark Results](#reprobench-3030-benchmark-results)
+- [ReproBench: 30-Task Benchmark](#reprobench-30-task-benchmark)
 - [Model Routing Architecture](#model-routing-architecture)
 - [Paper-Claim Headline Checker](#paper-claim-headline-checker)
 - [Quickstart & Installation](#quickstart--installation)
@@ -85,7 +85,7 @@ NameError: name 'landmarks' is not defined
 ```
 
 #### Phase 2: Evidence-Backed Diagnosis
-ReproFix's multi-agent diagnoser inspected the AST and code context:
+ReproFix's multi-agent diagnoser inspected the code context:
 1. Line 70–76 enclosed `landmarks = results.pose_landmarks.landmark` inside a bare `try/except: pass` block.
 2. If MediaPipe did not detect a pose on the opening frame, `results.pose_landmarks` returned `None`, raising `AttributeError` which was silently swallowed.
 3. Downstream code at line 93 executed `len(landmarks)`, triggering an unhandled `NameError`.
@@ -161,8 +161,8 @@ Unlike agent frameworks that trust an LLM's assessment of code correctness, Repr
 | **2** | **Numerical Metric Tolerance** | Metric parsed strictly by regex: `\|value - expected\| <= tolerance`. Models never read or judge metrics. |
 | **3** | **Clean Re-run Stability** | Every passing experiment must agree on a subsequent clean re-run to prevent flaky non-deterministic passes. |
 | **4** | **Clean Patch Application** | Generated diff must apply cleanly with `patch -p1 --dry-run` against the unpatched commit. |
-| **5** | **Protected File Boundaries** | Changes to `tests/**`, `test_*.py`, `README*`, and `LICENSE*` are blocked and rejected. |
-| **6** | **Hardcoding Guard** | AST & string check prevents patches from injecting expected values into logging or output print statements. |
+| **5** | **Protected File Boundaries** | Changes to tests, `conftest.py`, pytest settings, `README*`, and `LICENSE*` are rejected. |
+| **6** | **Hardcoding Guard** | A heuristic text check that rejects added lines writing the expected value into metric or print code. It can be evaded. |
 | **7** | **Keep-or-Revert Progress Rule** | Patches are kept only if they advance the stage or strictly reduce metric distance ($\ge 0.005$). Otherwise, changes are automatically reverted. |
 
 ```
@@ -203,11 +203,13 @@ ReproFix includes a Web UI designed for researchers and ML engineers. It operate
 
 ---
 
-## ReproBench: 30/30 Benchmark Results
+## ReproBench: 30-Task Benchmark
 
 ReproFix includes **ReproBench**, a benchmark suite of 30 machine learning reproducibility tasks spanning 11 realistic failure categories.
 
-All 30 tasks are verified to fail in their unpatched state and to pass with their reference fix:
+All 30 tasks are verified to fail in their unpatched state and to pass with their reference fix.
+
+> **These are not model results.** The numbers below come from a scripted oracle that replays each task's reference fix. They show that the tasks and the pipeline work, not how often a model can solve them. No real-model result is committed yet.
 
 | Category | Tasks | Fail Mode | Stage Passed | Pass Rate |
 |---|:---:|---|:---:|:---:|
@@ -308,8 +310,8 @@ reprofix run --repo https://github.com/<owner>/<repo> --paper paper.txt
 
 ```bash
 # Clone and install in editable mode:
-git clone https://github.com/reprofix/reprofix.git
-cd reprofix
+git clone https://github.com/Ritik7nehra/Agentic-Reprofix.git
+cd Agentic-Reprofix
 pip install -e '.[dev]'
 
 # Setup environment variables:
@@ -355,7 +357,7 @@ reprofix run --repo https://github.com/<owner>/<repo>
 
 ### 4. Web Application UI
 
-- **Public Live Demo**: [https://agentic-reprofix.onrender.com](https://agentic-reprofix.onrender.com)
+- **Public Live Demo**: [https://agentic-reprofix.onrender.com](https://agentic-reprofix.onrender.com) (runs only the bundled scripted demo; install locally to run your own repository)
 - **Local Dev Server**: `http://127.0.0.1:1800`
 
 Start the local ReproFix server and navigate to `http://127.0.0.1:1800`:
@@ -391,11 +393,15 @@ ReproFix is built with defense-in-depth security principles for executing untrus
 
 2. **Network Isolation & Egress Allow-List Proxy**:
    - During code execution (`run`), network namespaces are completely disabled.
-   - During package installation (`install`), network egress is restricted via a dedicated proxy to PyPI only (`reprofix egress up`).
+   - During package installation (`install`), the network is open by default. Set `REPROFIX_INSTALL_NETWORK=proxy` and run `reprofix egress up` to restrict it to PyPI (the default in Docker Compose).
+   - These network rules apply to the Docker backend. The local backend does not isolate the filesystem.
 
 3. **Code Modification Protections**:
-   - Hardcoding guard scans patch ASTs to ensure expected metrics are not hardcoded.
-   - Protected paths (`tests/**`, `README*`, `LICENSE*`) are immutable.
+   - A heuristic hardcoding guard scans added lines for the expected metric value.
+   - Tests, `conftest.py`, pytest settings, `README*`, and `LICENSE*` cannot be edited by patches.
+
+4. **Public Instances**:
+   - Set `REPROFIX_DEMO_ONLY=1` to allow only the bundled demo. `reprofix serve` refuses to listen publicly with the local sandbox unless this or `REPROFIX_API_TOKEN` is set.
 
 ---
 
@@ -405,7 +411,7 @@ ReproFix is built with defense-in-depth security principles for executing untrus
 reprofix/
   core/         Orchestrator, verification engine, patch applier, evidence graph, report generator
   claims/       Paper-claim parser, metric matcher, tolerance evaluator, report card
-  agents/       Analyzer, planner, diagnoser (read-only AST tools), repairer, reviewer
+  agents/       Analyzer, planner, diagnoser (read-only file tools), repairer, reviewer
   inference/    Nebius Token Factory client, tiered router, Tavily search client, cost accounting
   sandbox/      Sandbox interface, Docker container runner, local dev backend, GPU hardware probe
   api/          FastAPI web server, SQLite state store, replayable Server-Sent Events (SSE)

@@ -112,6 +112,7 @@ class Settings:
 
     data_dir: Path = Path("./data")
     api_token: str = ""
+    demo_only: bool = False            # public instances: only the bundled scripted demo can be run
     max_concurrent_runs: int = 2
     allowed_git_hosts: tuple[str, ...] = ("github.com",)
     allow_local_paths: bool = False
@@ -161,6 +162,7 @@ class Settings:
             allow_sdist=_flag("REPROFIX_ALLOW_SDIST"),
             data_dir=Path(os.environ.get("REPROFIX_DATA_DIR", "./data")).resolve(),
             api_token=os.environ.get("REPROFIX_API_TOKEN", ""),
+            demo_only=_flag("REPROFIX_DEMO_ONLY"),
             max_concurrent_runs=int(os.environ.get("REPROFIX_MAX_CONCURRENT_RUNS", "2")),
             allowed_git_hosts=hosts or ("github.com",),
             allow_local_paths=_flag("REPROFIX_ALLOW_LOCAL_PATHS"),

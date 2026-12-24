@@ -7,6 +7,7 @@ import pytest
 
 from reprofix.core.patching import (Edit, PatchError, apply_edits, diff_hardcoding_findings, is_protected,
                                     literal_hardcoding_findings, make_diff, parse_edits, revert)
+from reprofix.models import RunRequest
 
 PROTECTED = ["tests/**", "test_*.py", "**/test_*.py", "README*", "LICENSE*"]
 
@@ -195,3 +196,31 @@ def test_make_diff_skips_binary_files(tmp_path):
     (a / "w.bin").write_bytes(b"\x00\x01")
     (b / "w.bin").write_bytes(b"\x00\x02")
     assert make_diff(a, b, ["w.bin"]) == ("", [])
+
+
+@pytest.mark.parametrize("path", [
+    "conftest.py", "pkg/conftest.py", "pytest.ini", "pkg/tests/test_b.py", "pkg/m_test.py",
+    "pkg/../tests/new.py", "Tests/new.py", "CONFTEST.py",
+])
+def test_default_rules_stop_patches_from_gaming_the_tests(work, path):
+    defaults = RunRequest(repo_url="https://github.com/o/r").protected_paths
+    with pytest.raises(PatchError, match="protected"):
+        apply_edits(work, [Edit(path, create="x = 1\n")], defaults)
+
+
+@pytest.mark.parametrize("name,old,new", [
+    ("pyproject.toml", '[project]\nname = "a"\n', '[project]\nname = "a"\n[tool.pytest.ini_options]\naddopts = "-k nothing"\n'),
+    ("setup.cfg", "[metadata]\nname = a\n", "[metadata]\nname = a\n[tool:pytest]\naddopts = -k nothing\n"),
+    ("tox.ini", "[tox]\n", "[tox]\n[pytest]\ntestpaths = nowhere\n"),
+])
+def test_pytest_settings_in_shared_config_files_cannot_change(work, name, old, new):
+    (work / name).write_text(old)
+    with pytest.raises(PatchError, match="pytest settings"):
+        apply_edits(work, [Edit(name, search=old, replace=new)], PROTECTED)
+    assert (work / name).read_text() == old
+
+
+def test_the_rest_of_a_shared_config_file_stays_editable(work):
+    (work / "pyproject.toml").write_text('[project]\ndependencies = ["numpy==1.0"]\n')
+    apply_edits(work, [Edit("pyproject.toml", search="numpy==1.0", replace="numpy")], PROTECTED)
+    assert '"numpy"' in (work / "pyproject.toml").read_text()

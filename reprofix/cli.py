@@ -109,7 +109,11 @@ def cmd_serve(a, settings: Settings) -> int:
         print(f"WARNING: sandbox unavailable ({exc}). The UI will load but runs will fail until this is fixed.")
     if not settings.nebius_api_key:
         print("WARNING: NEBIUS_API_KEY is not set. Real runs will fail; the offline demo still works.")
-    if a.host not in ("127.0.0.1", "localhost") and not settings.api_token:
+    if a.host not in ("127.0.0.1", "localhost") and not settings.api_token and not settings.demo_only:
+        if settings.sandbox == "local":
+            print("ERROR: refusing to listen on a public interface with the local (non-isolating) sandbox and no access "
+                  "control. Set REPROFIX_API_TOKEN, or REPROFIX_DEMO_ONLY=1 to serve only the bundled demo.")
+            return 2
         print("WARNING: listening on a public interface without REPROFIX_API_TOKEN. Anyone who can reach this "
               "server can make it execute repositories. Set a token and see docs/security.md.")
     uvicorn.run(create_app(settings), host=a.host, port=a.port, log_level="info")
