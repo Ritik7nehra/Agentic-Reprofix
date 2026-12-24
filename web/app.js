@@ -430,7 +430,8 @@ async function renderStart(slot) {
         "Numbers like 'accuracy of 76.4%' are read from this text by fixed patterns. It is never sent to a model, so confirm what was read in the report.")),
 
     h("div", { class: "actions" },
-      h("button", { class: "primary", type: "submit" }, "Start investigation"),
+      h("button", { class: "primary", type: "submit", disabled: health.demo_only || null }, "Start investigation"),
+      health.demo_only ? h("span", { class: "empty", text: "This public server only runs the offline demo." }) : null,
       health.demo_available ? h("button", { type: "button", onclick: startDemo }, "Run the offline demo") : null, err),
   );
 

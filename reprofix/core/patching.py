@@ -5,8 +5,11 @@ hunks written by an LLM are unreliable, while an exact, unique match either appl
 """
 from __future__ import annotations
 
+import configparser
 import difflib
+import posixpath
 import re
+import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -70,11 +73,28 @@ def _glob_to_regex(pat: str) -> re.Pattern[str]:
             continue
         out += "[^/]*" if c == "*" else "[^/]" if c == "?" else re.escape(c)
         i += 1
-    return re.compile(out + r"\Z")
+    return re.compile(out + r"\Z", re.IGNORECASE)  # macOS/Windows filesystems ignore case
+
+
+def _normalise(rel_path: str) -> str:
+    """Collapse "./", "//" and "a/../" so a path cannot be spelled around a protection rule."""
+    return posixpath.normpath(rel_path.replace("\\", "/"))
+
+
+def _pytest_config(name: str, text: str):
+    """The pytest settings inside a shared config file. These files stay editable; this section does not."""
+    try:
+        if name == "pyproject.toml":
+            return tomllib.loads(text).get("tool", {}).get("pytest")
+        ini = configparser.ConfigParser(interpolation=None)
+        ini.read_string(text)
+        return {s: dict(ini[s]) for s in ini.sections() if s in ("pytest", "tool:pytest")} or None
+    except (tomllib.TOMLDecodeError, configparser.Error):
+        return "unparseable"
 
 
 def is_protected(rel_path: str, patterns: list[str]) -> bool:
-    rel = re.sub(r"^(?:\./)+", "", rel_path.replace("\\", "/"))  # strip leading "./" only; ".env" must stay ".env"
+    rel = _normalise(rel_path)
     return any(_glob_to_regex(p).match(rel) for p in patterns)
 
 
@@ -100,13 +120,19 @@ def apply_edits(workdir: Path, edits: list[Edit], protected: list[str]) -> Appli
     applied = AppliedPatch()
     try:
         for e in edits:
-            top = e.path.replace("\\", "/").split("/")[0]
+            top = _normalise(e.path).split("/")[0].lower()
             if top in FORBIDDEN_TOP:
                 raise PatchError(f"{e.path}: editing {top}/ is not allowed")
             if is_protected(e.path, protected):
                 raise PatchError(f"{e.path} is protected (tests, README and similar files may not be edited)")
             target = safe_join(workdir, e.path)
             existed = target.exists()
+            # A symlink or alias inside the workspace must not lead to a protected file either.
+            if is_protected(target.relative_to(workdir.resolve()).as_posix(), protected):
+                raise PatchError(f"{e.path} points to a protected file")
+            name = target.name.lower()
+            shared = name in ("pyproject.toml", "setup.cfg", "tox.ini")
+            before = _pytest_config(name, target.read_text(encoding="utf-8", errors="replace")) if shared and existed else None
             if e.path not in applied.backups:
                 applied.backups[e.path] = target.read_bytes() if existed else None
             if e.create is not None:
@@ -129,6 +155,8 @@ def apply_edits(workdir: Path, edits: list[Edit], protected: list[str]) -> Appli
                 if count > 1:
                     raise PatchError(f"{e.path}: 'search' text matches {count} places; include more surrounding lines")
                 target.write_text(content.replace(e.search or "", e.replace or "", 1), encoding="utf-8")
+            if shared and _pytest_config(name, target.read_text(encoding="utf-8", errors="replace")) != before:
+                raise PatchError(f"{e.path}: changing the pytest settings is not allowed")
             if e.path not in applied.changed:
                 applied.changed.append(e.path)
     except Exception:

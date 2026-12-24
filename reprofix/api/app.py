@@ -66,6 +66,12 @@ def create_app(settings: Settings | None = None, backend_factory: BackendFactory
         if not hmac.compare_digest(given.encode(), settings.api_token.encode()):
             raise HTTPException(status_code=401, detail="missing or invalid API token")
 
+    def not_demo_only() -> None:
+        if settings.demo_only:
+            raise HTTPException(403, "this server only runs the bundled demo; install ReproFix to run your own repository")
+
+    demo_lock = threading.Lock()
+
     def store() -> Store:
         return app.state.store
 
@@ -82,13 +88,14 @@ def create_app(settings: Settings | None = None, backend_factory: BackendFactory
             sandbox = {"available": False, "kind": settings.sandbox, "error": str(exc)}
         return {
             "ok": True, "version": __version__, "auth_required": bool(settings.api_token),
+            "demo_only": settings.demo_only,
             "llm": {"provider": "Nebius Token Factory", "configured": bool(settings.nebius_api_key),
                     "base_url": settings.nebius_base_url, "models": settings.models},
             "tavily": {"configured": bool(settings.tavily_api_key)},
             "sandbox": sandbox,
             "limits": {"max_attempts": settings.max_attempts_ceiling, "max_run_seconds": settings.max_run_seconds_ceiling,
                        "allowed_git_hosts": list(settings.allowed_git_hosts), "local_paths": settings.allow_local_paths},
-            "pull_requests": settings.allow_pull_requests,
+            "pull_requests": settings.allow_pull_requests and not settings.demo_only,
             "demo_available": (BENCH_DIR / "tasks" / "demo_broken_image_classifier" / "repo").is_dir(),
         }
 
@@ -112,7 +119,7 @@ def create_app(settings: Settings | None = None, backend_factory: BackendFactory
         req.goal = req.goal.strip()[:2000] or RunRequest.model_fields["goal"].default
         return req
 
-    @app.post("/api/runs", dependencies=[Depends(auth)], status_code=202)
+    @app.post("/api/runs", dependencies=[Depends(not_demo_only), Depends(auth)], status_code=202)
     def create_run(req: RunRequest) -> dict:
         req = _validate(req)
         return {"id": manager().submit(req)}
@@ -125,7 +132,11 @@ def create_app(settings: Settings | None = None, backend_factory: BackendFactory
             raise HTTPException(404, "demo task is not bundled with this install")
         spec = json.loads((task_dir / "task.json").read_text(encoding="utf-8"))
         req = RunRequest(local_path=str(task_dir / "repo"), goal=spec["goal"], metric=spec["metric"], max_attempts=6)
-        rid = manager().submit(req, label="demo (scripted offline model)", trusted_local=True, backend=OracleBackend(spec))
+        with demo_lock:
+            # A public instance takes anonymous demo requests, so never let them queue without limit.
+            if settings.demo_only and len(manager().cancels) >= settings.max_concurrent_runs:
+                raise HTTPException(429, "the demo is busy; try again in a minute")
+            rid = manager().submit(req, label="demo (scripted offline model)", trusted_local=True, backend=OracleBackend(spec))
         return {"id": rid}
 
     @app.get("/api/runs", dependencies=[Depends(auth)])
@@ -178,14 +189,14 @@ def create_app(settings: Settings | None = None, backend_factory: BackendFactory
         if store().get_run(run_id) is None:
             raise HTTPException(404, "no such run")
         existing = store().get_pull_request(run_id)
-        if not settings.allow_pull_requests:
+        if not settings.allow_pull_requests or settings.demo_only:
             return {"available": False, "reason": "pull requests are disabled on this server", "existing": existing}
         try:
             return {"available": True, **_pr_plan(run_id).to_dict(), "existing": existing}
         except PullRequestError as exc:
             return {"available": False, "reason": str(exc), "existing": existing}
 
-    @app.post("/api/runs/{run_id}/pull-request", dependencies=[Depends(auth)], status_code=201)
+    @app.post("/api/runs/{run_id}/pull-request", dependencies=[Depends(not_demo_only), Depends(auth)], status_code=201)
     def pull_request_create(run_id: str, req: PullRequestBody) -> dict:
         """Open the pull request on GitHub with the caller's token. Needs `confirm: true`; at most one per run."""
         if not settings.allow_pull_requests:

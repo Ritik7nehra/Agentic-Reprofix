@@ -33,7 +33,7 @@ from ..util import parse_command
 from .scripted import OracleBackend
 
 STAGES = ["understood", "reproduced", "root_cause", "patch_generated", "patch_verified"]
-DEFAULT_PROTECTED = ["tests/**", "test_*.py", "**/test_*.py", "README*", "LICENSE*"]
+DEFAULT_PROTECTED = RunRequest.model_fields["protected_paths"].get_default(call_default_factory=True)
 
 
 @dataclass

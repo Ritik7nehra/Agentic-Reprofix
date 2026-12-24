@@ -86,7 +86,7 @@ class RunRequest(BaseModel):
     command_timeout_s: int = 600
     max_total_tokens: int = 400_000
     max_run_seconds: int = 1800
-    protected_paths: list[str] = Field(default_factory=lambda: ["tests/**", "test_*.py", "**/test_*.py", "README*", "LICENSE*"])
+    protected_paths: list[str] = Field(default_factory=lambda: ["tests/**", "**/tests/**", "test_*.py", "**/test_*.py", "**/*_test.py", "**/conftest.py", "**/pytest.ini", "**/.pytest.ini", "README*", "LICENSE*"])
 
 
 class ExecRecord(BaseModel):

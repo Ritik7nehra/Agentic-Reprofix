@@ -138,8 +138,9 @@ benchmark, the hidden check compares protected files byte for byte against the o
 - **Commands:** only `python`, `python3` or `pytest`, split with `shlex`, rejecting shell metacharacters; never passed
   to a shell. An explicit command from the API is validated the same way.
 - **Edits:** exact, unique search/replace or new-file creation; paths are confined to the workspace (no `..`, absolute
-  paths, or symlinks); `.deps/`, `.git/`, `.home/` and caches are off limits; `tests/**`, `test_*.py`, `README*` and
-  `LICENSE*` are protected; at most 5 files per patch; applied atomically and reverted on failure.
+  paths, or symlinks); `.deps/`, `.git/`, `.home/` and caches are off limits; tests, `conftest.py`, `pytest.ini`, `README*` and
+  `LICENSE*` are protected (matched after path normalisation, ignoring case); the pytest sections of `pyproject.toml`,
+  `setup.cfg` and `tox.ini` cannot change; `REPROFIX_DEMO_ONLY=1` limits a public instance to the bundled demo; at most 5 files per patch; applied atomically and reverted on failure.
 - **Hardcoding:** a patch that writes the expected metric into code that prints or computes a metric is refused, and the
   report repeats the check on the final diff. This is a heuristic, not a proof; the reviewer model and the human
   reading the diff are the backstop.

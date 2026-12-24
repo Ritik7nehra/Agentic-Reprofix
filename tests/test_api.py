@@ -196,6 +196,40 @@ def test_api_token_protects_everything_but_health_and_static_files(settings, tin
             time.sleep(0.1)
 
 
+def test_a_demo_only_server_refuses_custom_runs_and_pull_requests(settings, tiny_repo):
+    settings.demo_only = True
+    with TestClient(make_app(settings)) as c:
+        health = c.get("/api/health").json()
+        assert health["demo_only"] is True and health["pull_requests"] is False
+        assert c.post("/api/runs", json=body(tiny_repo)).status_code == 403
+        assert c.post("/api/runs/abc/pull-request", json={"token": "t", "confirm": True}).status_code == 403
+        assert c.get("/api/runs").json() == []
+
+
+def test_a_demo_only_server_does_not_queue_demos_without_limit(settings):
+    settings.demo_only = True
+    settings.max_concurrent_runs = 0
+    with TestClient(make_app(settings)) as c:
+        assert c.post("/api/demo").status_code == 429
+
+
+@pytest.mark.parametrize("token,demo_only,sandbox,refused", [
+    ("", False, "local", True), ("t", False, "local", False), ("", True, "local", False), ("", False, "docker", False),
+])
+def test_serve_refuses_an_open_public_server_on_the_local_sandbox(settings, monkeypatch, token, demo_only, sandbox, refused):
+    import argparse
+
+    import uvicorn
+
+    from reprofix import cli
+
+    started = []
+    monkeypatch.setattr(uvicorn, "run", lambda *a, **k: started.append(True))
+    settings.api_token, settings.demo_only, settings.sandbox = token, demo_only, sandbox
+    code = cli.cmd_serve(argparse.Namespace(host="0.0.0.0", port=0), settings)
+    assert (code == 2) is refused and bool(started) is not refused
+
+
 # --------------------------------------------------------------------------- demo + benchmark endpoints
 @pytest.mark.skipif(not NETWORK, reason="the demo's first fault is a dependency problem, which needs real pip; set REPROFIX_TEST_NETWORK=1")
 def test_demo_runs_offline_and_is_labelled_as_scripted(settings):
