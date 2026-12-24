@@ -13,7 +13,7 @@ Powered by **NVIDIA Nemotron 3 (Nano / Super / Ultra)** hosted on **Nebius Token
 [![ReproBench](https://img.shields.io/badge/ReproBench-30_tasks_(oracle_validated)-0ea5e9?style=flat-square)](docs/benchmark.md)
 [![Verification](https://img.shields.io/badge/Verification-7--Point_Deterministic_Proof-10b981?style=flat-square)](#how-verification-works)
 [![Real Run Tested](https://img.shields.io/badge/Real_Runs-Validated_on_Nebius-8b5cf6?style=flat-square)](#real-run-results--production-outputs)
-[![Tests](https://img.shields.io/badge/Test_Suite-797+_Passed_·_0_Failed-10b981?style=flat-square)](#tests)
+[![Tests](https://img.shields.io/badge/Test_Suite-859_Passed_·_2_Flaky_on_macOS-f59e0b?style=flat-square)](#tests)
 [![License](https://img.shields.io/badge/License-MIT-gray?style=flat-square)](LICENSE)
 
 ## Demo Video
@@ -38,6 +38,7 @@ No language model ever judges its own success, and no model-stated confidence sc
 
 ## Table of Contents
 
+- [Latest Verification Results](#latest-verification-results)
 - [Real Run Results & Production Outputs](#real-run-results--production-outputs)
   - [1. Real Run `cf343dda345a`: Autonomous Bug Discovery, Fix Synthesis & Verification](#1-real-run-cf343dda345a-autonomous-bug-discovery-fix-synthesis--verification)
   - [2. Real Run `a867aac9dc96`: Zero-Waste Baseline Pass Detection](#2-real-run-a867aac9dc96-zero-waste-baseline-pass-detection)
@@ -56,6 +57,44 @@ No language model ever judges its own success, and no model-stated confidence sc
 - [Security & Sandboxing](#security--sandboxing)
 - [Project Layout](#project-layout)
 - [Tests](#tests)
+
+---
+
+## Latest Verification Results
+
+Measured on commit `0799c53`. Local checks ran on macOS with Python 3.12. None of them used a real model or the Docker sandbox.
+
+| Check | Command | Result |
+|---|---|---|
+| Test suite (with network) | `REPROFIX_TEST_NETWORK=1 python -m pytest` | 859 passed, 3 skipped, 2 failed |
+| Benchmark task validation | `reprofix bench validate` | 30/30 tasks valid: each fails as shipped and passes with its reference fix |
+| Offline demo (scripted model) | `reprofix demo` | Verified, `val_accuracy=0.8815` (expected 0.8810, tolerance 0.03) |
+| Live server, custom run | `POST /api/runs` | Refused with 403 (demo-only mode) |
+| Live server, pull request | `POST /api/runs/{id}/pull-request` | Refused with 403 |
+| Live server, bundled demo | `POST /api/demo` | **Did not finish:** the free 512 MB instance ran out of memory and restarted |
+
+The 2 failures are in `tests/test_egress.py` (connection reset by peer). They are intermittent on macOS.
+
+### Offline demo output
+
+```text
+OFFLINE DEMO: a scripted model replays the reference fix. This exercises the pipeline; it is NOT Nemotron.
+[baseline] install_failure
+experiment 1: kept -- advanced from install_failure to crash  (requirements.txt)
+experiment 2: kept -- advanced from crash to wrong_result  (model.py)          metric=0.1025
+experiment 3: kept -- advanced from wrong_result to verified  (preprocess.py)  metric=0.8815
+[final re-run] verified metric=0.8815
+
+STATUS: VERIFIED
+  [PASS] Application executes
+  [PASS] Tests pass: pytest -q passed
+  [PASS] Documented metric reproduced: val_accuracy=0.8815 vs expected 0.8810 (|gap|=0.0005, tolerance 0.03)
+  [PASS] Result is stable on a clean re-run
+  [PASS] Patch applies cleanly to the original repository
+  [PASS] No protected files (tests, README) modified
+  [PASS] Expected value not hardcoded in the patch
+  model usage: 9 calls, 0 tokens, cost n/a
+```
 
 ---
 
@@ -357,7 +396,7 @@ reprofix run --repo https://github.com/<owner>/<repo>
 
 ### 4. Web Application UI
 
-- **Public Live Demo**: [https://agentic-reprofix.onrender.com](https://agentic-reprofix.onrender.com) (runs only the bundled scripted demo; install locally to run your own repository)
+- **Public Live Demo**: [https://agentic-reprofix.onrender.com](https://agentic-reprofix.onrender.com) (demo-only mode; the bundled demo can currently run out of memory on the free instance, so use the offline demo locally)
 - **Local Dev Server**: `http://127.0.0.1:1800`
 
 Start the local ReproFix server and navigate to `http://127.0.0.1:1800`:
