@@ -431,7 +431,7 @@ async function renderStart(slot) {
 
     h("div", { class: "actions" },
       h("button", { class: "primary", type: "submit", disabled: health.demo_only || null }, "Start investigation"),
-      health.demo_only ? h("span", { class: "empty", text: "This public server only runs the offline demo." }) : null,
+      health.demo_only ? h("span", { class: "empty", text: "This public server only shows a recorded demo." }) : null,
       health.demo_available ? h("button", { type: "button", onclick: startDemo }, "Run the offline demo") : null, err),
   );
 
@@ -743,7 +743,7 @@ function runView(st, meta, id, schedule) {
         onclick: async () => {
           try {
             const body = { repo_url: req.repo_url, goal: req.goal, metric: req.metric, command: req.command, max_attempts: req.max_attempts, router_mode: req.router_mode };
-            const { id: newId } = await api("/api/runs", { method: "POST", body: JSON.stringify(body) });
+            const { id: newId } = await api(st.report && st.report.recorded ? "/api/demo" : "/api/runs", { method: "POST", body: JSON.stringify(body) });
             showToast("Re-run started", "ok");
             location.hash = "#/run/" + newId;
           } catch (e) { showToast(e.message, "bad"); }
@@ -762,7 +762,8 @@ function runView(st, meta, id, schedule) {
     h("p", { class: "goal", text: req.goal || "Reproduce the documented experiment and determine why the result differs." }));
 
   const banners = [];
-  if (backend && backend !== "nebius") banners.push(h("p", { class: "banner info" }, h("strong", {}, "Offline demo. "), `This run used a ${backend} model, not Nemotron. It shows the interface and the pipeline; it says nothing about model quality.`));
+  if (st.report && st.report.recorded) banners.push(h("p", { class: "banner info" }, h("strong", {}, "Recorded demo. "), "A saved run of the scripted offline model. Nothing is executed on this server."));
+  else if (backend && backend !== "nebius") banners.push(h("p", { class: "banner info" }, h("strong", {}, "Offline demo. "), `This run used a ${backend} model, not Nemotron. It shows the interface and the pipeline; it says nothing about model quality.`));
   if (st.started && st.started.sandbox && !st.started.sandbox.filesystem_isolated) banners.push(h("p", { class: "banner info" }, h("strong", {}, "Development sandbox. "), "It does not isolate the filesystem. Do not run untrusted repositories with it."));
   if (st.error) banners.push(h("p", { class: "banner bad", role: "alert" }, st.error));
   if (st.report && st.report.error) banners.push(h("p", { class: "banner bad", role: "alert" }, st.report.error));

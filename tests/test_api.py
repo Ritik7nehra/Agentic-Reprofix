@@ -1,3 +1,4 @@
+import subprocess
 import time
 
 import pytest
@@ -206,11 +207,23 @@ def test_a_demo_only_server_refuses_custom_runs_and_pull_requests(settings, tiny
         assert c.get("/api/runs").json() == []
 
 
-def test_a_demo_only_server_does_not_queue_demos_without_limit(settings):
+def test_a_demo_only_server_replays_a_recording_and_executes_nothing(settings, monkeypatch):
     settings.demo_only = True
-    settings.max_concurrent_runs = 0
+    started = []
+    monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: started.append(a) or pytest.fail("a process was started"))
     with TestClient(make_app(settings)) as c:
-        assert c.post("/api/demo").status_code == 429
+        first, second = c.post("/api/demo"), c.post("/api/demo")
+        assert first.status_code == 202 and first.json() == second.json() == {"id": "recorded-demo"}
+        run = c.get("/api/runs/recorded-demo").json()
+        assert run["status"] == "verified" and run["report"]["recorded"] is True
+        assert "nothing was executed" in run["report"]["caveats"][0]
+        assert len(c.get("/api/runs").json()) == 1                  # repeated clicks add nothing
+        stream = c.get("/api/runs/recorded-demo/events").text
+        assert "run.finished" in stream
+        assert '"recorded": true' in stream.split("event: report\n")[1].split("\n\n")[0]
+        assert c.get("/api/runs/recorded-demo/patch").text.startswith("diff --git")
+        assert c.get("/api/runs/recorded-demo/graph").json()["nodes"]
+    assert not started
 
 
 @pytest.mark.parametrize("token,demo_only,sandbox,refused", [

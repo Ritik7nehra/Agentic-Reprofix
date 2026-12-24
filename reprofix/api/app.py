@@ -29,6 +29,22 @@ from .store import TERMINAL, Store
 REPO_ROOT = Path(__file__).resolve().parents[2]
 WEB_DIR = Path(os.environ.get("REPROFIX_WEB_DIR", REPO_ROOT / "web"))
 BENCH_DIR = Path(os.environ.get("REPROFIX_BENCH_DIR", REPO_ROOT / "benchmark"))
+RECORDED_ID = "recorded-demo"
+
+
+def _load_recorded_demo(store: Store) -> None:
+    """Put the saved demo run into the store (once). Nothing is executed."""
+    if store.get_run(RECORDED_ID) is not None:
+        return
+    rec = json.loads((BENCH_DIR / "recorded_demo.json").read_text(encoding="utf-8"))
+    store.create_run(RECORDED_ID, rec["request"], "demo (recorded run of the scripted offline model)")
+    report = rec["report"]
+    report["recorded"] = True
+    report["caveats"] = ["This is a recording made earlier: nothing was executed on this server.", *report.get("caveats", [])]
+    for e in rec["events"]:
+        # The page takes its report from the event stream, so that copy must carry the same label.
+        store.add_event(RECORDED_ID, e["kind"], report if e["kind"] == "report" else e["data"])
+    store.save_report(RECORDED_ID, report)          # last, because it also marks the run finished
 
 
 class PullRequestBody(BaseModel):
@@ -96,7 +112,8 @@ def create_app(settings: Settings | None = None, backend_factory: BackendFactory
             "limits": {"max_attempts": settings.max_attempts_ceiling, "max_run_seconds": settings.max_run_seconds_ceiling,
                        "allowed_git_hosts": list(settings.allowed_git_hosts), "local_paths": settings.allow_local_paths},
             "pull_requests": settings.allow_pull_requests and not settings.demo_only,
-            "demo_available": (BENCH_DIR / "tasks" / "demo_broken_image_classifier" / "repo").is_dir(),
+            "demo_available": ((BENCH_DIR / "recorded_demo.json").is_file() if settings.demo_only
+                               else (BENCH_DIR / "tasks" / "demo_broken_image_classifier" / "repo").is_dir()),
         }
 
     # ------------------------------------------------------------------ runs
@@ -126,17 +143,22 @@ def create_app(settings: Settings | None = None, backend_factory: BackendFactory
 
     @app.post("/api/demo", dependencies=[Depends(auth)], status_code=202)
     def demo() -> dict:
-        """Run the bundled three-fault demo repo with the SCRIPTED offline model (not Nemotron)."""
+        """Run the bundled three-fault demo repo with the SCRIPTED offline model (not Nemotron).
+
+        A demo-only (public) server replays a recorded run instead, so anonymous visitors cannot make it execute anything.
+        """
+        if settings.demo_only:
+            if not (BENCH_DIR / "recorded_demo.json").is_file():
+                raise HTTPException(404, "no recorded demo is bundled with this install")
+            with demo_lock:
+                _load_recorded_demo(store())
+            return {"id": RECORDED_ID}
         task_dir = BENCH_DIR / "tasks" / "demo_broken_image_classifier"
         if not (task_dir / "repo").is_dir():
             raise HTTPException(404, "demo task is not bundled with this install")
         spec = json.loads((task_dir / "task.json").read_text(encoding="utf-8"))
         req = RunRequest(local_path=str(task_dir / "repo"), goal=spec["goal"], metric=spec["metric"], max_attempts=6)
-        with demo_lock:
-            # A public instance takes anonymous demo requests, so never let them queue without limit.
-            if settings.demo_only and len(manager().cancels) >= settings.max_concurrent_runs:
-                raise HTTPException(429, "the demo is busy; try again in a minute")
-            rid = manager().submit(req, label="demo (scripted offline model)", trusted_local=True, backend=OracleBackend(spec))
+        rid = manager().submit(req, label="demo (scripted offline model)", trusted_local=True, backend=OracleBackend(spec))
         return {"id": rid}
 
     @app.get("/api/runs", dependencies=[Depends(auth)])

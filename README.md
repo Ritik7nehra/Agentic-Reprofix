@@ -71,7 +71,7 @@ Measured on commit `0799c53`. Local checks ran on macOS with Python 3.12. None o
 | Offline demo (scripted model) | `reprofix demo` | Verified, `val_accuracy=0.8815` (expected 0.8810, tolerance 0.03) |
 | Live server, custom run | `POST /api/runs` | Refused with 403 (demo-only mode) |
 | Live server, pull request | `POST /api/runs/{id}/pull-request` | Refused with 403 |
-| Live server, bundled demo | `POST /api/demo` | **Did not finish:** the free 512 MB instance ran out of memory and restarted |
+| Live server, live execution of the demo | `POST /api/demo` on `0799c53` | **Did not finish:** the free 512 MB instance ran out of memory, so the public server now replays a recording |
 
 The 2 failures are in `tests/test_egress.py` (connection reset by peer). They are intermittent on macOS.
 
@@ -396,7 +396,7 @@ reprofix run --repo https://github.com/<owner>/<repo>
 
 ### 4. Web Application UI
 
-- **Public Live Demo**: [https://agentic-reprofix.onrender.com](https://agentic-reprofix.onrender.com) (demo-only mode; the bundled demo can currently run out of memory on the free instance, so use the offline demo locally)
+- **Public Live Demo**: [https://agentic-reprofix.onrender.com](https://agentic-reprofix.onrender.com) (demo-only mode: it replays a recorded run of the scripted demo and executes nothing; install locally to run it yourself)
 - **Local Dev Server**: `http://127.0.0.1:1800`
 
 Start the local ReproFix server and navigate to `http://127.0.0.1:1800`:
@@ -440,7 +440,7 @@ ReproFix is built with defense-in-depth security principles for executing untrus
    - Tests, `conftest.py`, pytest settings, `README*`, and `LICENSE*` cannot be edited by patches.
 
 4. **Public Instances**:
-   - Set `REPROFIX_DEMO_ONLY=1` to allow only the bundled demo. `reprofix serve` refuses to listen publicly with the local sandbox unless this or `REPROFIX_API_TOKEN` is set.
+   - Set `REPROFIX_DEMO_ONLY=1` to show only a recorded run of the bundled demo (regenerate it with `python scripts/record_demo.py`). `reprofix serve` refuses to listen publicly with the local sandbox unless this or `REPROFIX_API_TOKEN` is set.
 
 ---
 
